@@ -1,4 +1,5 @@
 #!/usr/bin/bash
+set -euo pipefail
 
 TMP_DIR=/tmp/archiso-tmp
 IMAGES_DIR=./images
@@ -12,17 +13,18 @@ add_script() {
     echo 'file_permissions["/root/'${filename}'"]="0:0:755"' >> $PROFILE_PATH/profiledef.sh
 }
 
-rm -r $PROFILE_PATH
+rm -rf $PROFILE_PATH
+mkdir -p $PROFILE_DIR
 cp -Rv /usr/share/archiso/configs/$PROFILE_NAME $PROFILE_DIR/
 
 echo 'KEYMAP=dvorak' >> $PROFILE_PATH/airootfs/etc/vconsole.conf
 sed -i -e 's/^timeout .*/timeout 0/' -e 's/^beep on/beep off/' $PROFILE_PATH/efiboot/loader/loader.conf
 
 add_script install
-if [[ "$1" == "test" ]]; then
+if [[ "${1:-}" == "test" ]]; then
     add_script autorun.sh
     echo "./autorun.sh" >> $PROFILE_PATH/airootfs/root/.zlogin
 fi
 
-sudo rm -r $TMP_DIR
+sudo rm -rf $TMP_DIR
 sudo mkarchiso -v -r -w $TMP_DIR -o $IMAGES_DIR $PROFILE_PATH
