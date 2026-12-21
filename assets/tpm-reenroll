@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Binds the TPM slot of the root LUKS volume to the current boot state.
+# The boot asked the password when PCRs changed (first boot, kernel or initramfs update); this restores TPM unlock.
+set -euo pipefail
+
+PCRS=(1 7 9 12)
+PCR_DIR=/sys/class/tpm/tpm0/pcr-sha256
+STATE_DIR=/var/lib/tpm-reenroll
+STATE_FILE=$STATE_DIR/pcrs
+KEY_FILE=/etc/cryptsetup-keys.d/reenroll.key
+CRYPT_NAME=cryptroot
+# At unlock time PCR 15 is still empty: tpm2-measure-pcr extends it only after the volume opens.
+PCR15_EMPTY=$(printf '%064d' 0)
+
+current_pcrs=$(for pcr in "${PCRS[@]}"; do echo "$pcr:$(cat "$PCR_DIR/$pcr")"; done)
+[[ -f $STATE_FILE && $(cat "$STATE_FILE") == "$current_pcrs" ]] && exit 0
+
+luks_device=$(cryptsetup status "$CRYPT_NAME" | awk '$1 == "device:" {print $2}')
+pcr_list=$(IFS=+; echo "${PCRS[*]}")
+systemd-cryptenroll "$luks_device" \
+    --unlock-key-file="$KEY_FILE" \
+    --wipe-slot=tpm2 \
+    --tpm2-device=auto \
+    --tpm2-pcrs="$pcr_list+15:sha256=$PCR15_EMPTY"
+
+install -d -m 0700 "$STATE_DIR"
+echo "$current_pcrs" > "$STATE_FILE"

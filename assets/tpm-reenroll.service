@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-enroll the TPM slot of the root LUKS volume after a boot state change
+ConditionPathExists=/sys/class/tpm/tpm0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tpm-reenroll
+
+[Install]
+WantedBy=multi-user.target
