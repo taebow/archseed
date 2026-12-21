@@ -1,0 +1,14 @@
+[Unit]
+Description=archseed VM check: run the checks of the current boot stage, then power off
+# Credential units are added to the initrd too; the checks belong to the installed system.
+ConditionPathExists=!/etc/initrd-release
+After=tpm-reenroll.service network-online.target docker.socket
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ImportCredential=archseed.check
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+ExecStart=/usr/bin/bash ${CREDENTIALS_DIRECTORY}/archseed.check

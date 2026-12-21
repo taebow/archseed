@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Binds the TPM slot of the root LUKS volume to the current boot state.
-# The boot asked the password when PCRs changed (first boot, kernel or initramfs update); this restores TPM unlock.
+# The boot asked the password when PCRs changed (first boot, kernel, initramfs or boot loader update, kernel
+# switch); this restores TPM unlock.
 set -euo pipefail
 
-PCRS=(1 7 9 12)
+PCRS=(1 4 7 9 12)
 PCR_DIR=/sys/class/tpm/tpm0/pcr-sha256
 STATE_DIR=/var/lib/tpm-reenroll
 STATE_FILE=$STATE_DIR/pcrs

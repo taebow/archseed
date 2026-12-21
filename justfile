@@ -1,12 +1,14 @@
-build:
+build-iso:
     ./scripts/build_iso.sh
 
-run:
-    ./scripts/run_qemu.sh live
+boot-iso:
+    ./scripts/run_qemu.sh boot-iso
 
-test:
-    ./scripts/run_qemu.sh install
-    ./scripts/run_qemu.sh disk
+install-vm:
+    ./scripts/run_qemu.sh install-vm
 
-boot:
-    ./scripts/run_qemu.sh disk
+boot-vm:
+    ./scripts/run_qemu.sh boot-vm
+
+check-vm:
+    ./scripts/check_vm.sh

@@ -1,0 +1,15 @@
+# Kind=!* matches physical links only: Docker's veth links stay unmanaged.
+[Match]
+Type=ether
+Kind=!*
+
+[Network]
+DHCP=yes
+
+# A link-local address alone does not count as online.
+[Link]
+RequiredForOnline=routable
+
+# Lower than Wi-Fi's 600, so the wired link wins when both are up.
+[DHCPv4]
+RouteMetric=100

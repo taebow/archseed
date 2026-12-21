@@ -1,0 +1,14 @@
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+IgnoreCarrierLoss=3s
+
+# A link-local address alone does not count as online.
+[Link]
+RequiredForOnline=routable
+
+# Higher than wired's 100, so the wired link wins when both are up.
+[DHCPv4]
+RouteMetric=600

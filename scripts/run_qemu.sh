@@ -2,7 +2,7 @@
 set -euo pipefail
 
 OVMF_DIR=/usr/share/ovmf/x64
-LIVE_EFI_VARS=/tmp/archiso-efi-vars.fd
+ISO_EFI_VARS=/tmp/archiso-efi-vars.fd
 # Not in /tmp: it is a RAM tmpfs with a per-user quota, and the install writes about 5G to the disk.
 TEST_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/archseed-test"
 TEST_DISK=$TEST_DIR/disk.qcow2
@@ -14,11 +14,11 @@ AUTORUN_FW_CFG=opt/archseed/autorun
 
 usage() {
     cat <<EOF
-Usage: $0 <live|install|disk>
+Usage: $0 <boot-iso|install-vm|boot-vm>
 
-    live      Boot the newest ISO, no disk, no TPM.
-    install   Recreate $TEST_DIR and boot the ISO; it installs to the disk by itself, then powers off.
-    disk      Boot the installed disk of $TEST_DIR.
+    boot-iso     Boot the newest ISO, no disk, no TPM.
+    install-vm   Erase the test VM ($TEST_DIR), then install the newest ISO to it; powers off at the end.
+    boot-vm      Boot the installed test VM.
 EOF
 }
 
@@ -26,7 +26,7 @@ newest_iso() {
     shopt -s nullglob
     local isos=(images/*.iso)
     if (( ${#isos[@]} == 0 )); then
-        echo "No ISO in images/. Run 'just build' first." >&2
+        echo "No ISO in images/. Run 'just build-iso' first." >&2
         exit 1
     fi
     # Names hold the build date (archlinux-YYYY.MM.DD-x86_64.iso), so the glob's sort order puts the newest last.
@@ -56,8 +56,9 @@ MACHINE_ARGS=(
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_DIR/OVMF_CODE.4m.fd"
     -nic "user,model=virtio-net-pci"
     -vga virtio
-    -display "sdl,gl=on"
 )
+
+DISPLAY_ARGS=(-display "sdl,gl=on")
 
 TEST_DISK_ARGS=(
     -drive "if=pflash,format=raw,file=$TEST_EFI_VARS"
@@ -68,35 +69,41 @@ TEST_DISK_ARGS=(
     -device "tpm-tis,tpmdev=tpm0"
 )
 
-run_live() {
+boot_iso() {
     local iso
     iso=$(newest_iso)
-    cp "$OVMF_DIR/OVMF_VARS.4m.fd" "$LIVE_EFI_VARS"
-    qemu-system-x86_64 "${MACHINE_ARGS[@]}" -drive "if=pflash,format=raw,file=$LIVE_EFI_VARS" -cdrom "$iso"
+    cp "$OVMF_DIR/OVMF_VARS.4m.fd" "$ISO_EFI_VARS"
+    qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${DISPLAY_ARGS[@]}" -drive "if=pflash,format=raw,file=$ISO_EFI_VARS" -cdrom "$iso"
 }
 
-run_install() {
+# shellcheck disable=SC2120 # check_vm.sh passes extra QEMU args; the modes below pass none.
+install_vm() {
     local iso
     iso=$(newest_iso)
     create_test_dir
     start_tpm
-    qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${TEST_DISK_ARGS[@]}" \
+    qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${DISPLAY_ARGS[@]}" "${TEST_DISK_ARGS[@]}" \
         -fw_cfg "name=$AUTORUN_FW_CFG,string=1" \
-        -cdrom "$iso"
+        -cdrom "$iso" "$@"
 }
 
-run_disk() {
+# shellcheck disable=SC2120 # check_vm.sh passes extra QEMU args; the modes below pass none.
+boot_vm() {
     if [[ ! -f $TEST_DISK ]]; then
-        echo "No test disk in $TEST_DIR. Run 'just test' first." >&2
+        echo "No test VM in $TEST_DIR. Run 'just install-vm' first." >&2
         exit 1
     fi
     start_tpm
-    qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${TEST_DISK_ARGS[@]}"
+    qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${DISPLAY_ARGS[@]}" "${TEST_DISK_ARGS[@]}" "$@"
 }
 
+# Sourced by check_vm.sh for its functions and arrays: run a mode only when executed.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+# shellcheck disable=SC2119 # the modes pass no extra QEMU args.
 case ${1:-} in
-    live) run_live ;;
-    install) run_install ;;
-    disk) run_disk ;;
+    boot-iso) boot_iso ;;
+    install-vm) install_vm ;;
+    boot-vm) boot_vm ;;
     *) usage >&2; exit 1 ;;
 esac

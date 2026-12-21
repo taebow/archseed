@@ -16,14 +16,16 @@ sudo pacman -S archiso qemu-desktop edk2-ovmf just swtpm
 ## Usage
 
 ```sh
-just build   # needs sudo; writes images/archlinux-<date>-x86_64.iso
-just run     # boots the newest ISO in QEMU (UEFI, KVM)
-just test    # installs the ISO to a disk in ~/.cache/archseed-test (with a TPM), then boots that disk
-just boot    # boots the installed test disk again
+just build-iso    # writes images/archlinux-<date>-x86_64.iso
+just boot-iso     # boots the newest ISO in QEMU (UEFI, KVM); no disk, nothing is installed
+just install-vm   # erases the test VM, installs the newest ISO to it, powers off
+just boot-vm      # boots the installed test VM
+just check-vm     # install-vm with no window, then 7 boots check the system, TPM unlock and both kernels
 ```
 
-The test install sets every password to `test`. When the boot asks for the disk password, type `test`; log in as
-`tb` / `test`. Root login is locked: use `sudo`.
+The test VM is a QEMU machine with a TPM; its disk, UEFI variables and TPM state are in `~/.cache/archseed-test`.
+`just install-vm boot-vm` installs, then boots. `just check-vm` exits 1 on a FAIL. Every password of the test VM
+is `test`: type it when the boot asks for the disk password; log in as `tb` / `test`. Root login is locked: use `sudo`.
 
 ## Write to USB
 
@@ -46,23 +48,32 @@ Format a new EFI partition with `mkfs.fat -F 32`. Then:
 
 ## Disk unlock
 
-The root partition is LUKS2 with a password slot and a TPM slot. The TPM slot is bound to PCRs 1+7+9+12 (firmware
-config, Secure Boot state, initramfs, kernel command line) and to an empty PCR 15, which blocks a fake root
-partition. The first boot and the first boot after each kernel or initramfs update ask the password once; the
-`tpm-reenroll` service then binds the TPM slot again. A password prompt with no update before it is a warning sign.
+The root partition is LUKS2 with a password slot and a TPM slot. The TPM slot is bound to PCRs 1+4+7+9+12 (firmware
+config, boot loader and kernel binaries, Secure Boot state, initramfs, kernel command line) and to an empty PCR
+15, which blocks a fake root partition. The first boot, the first boot after a kernel, initramfs or `bootctl update`,
+and a boot of the other kernel ask the password once; the `tpm-reenroll` service then binds the TPM slot again.
+A password prompt with no update before it is a warning sign.
 Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partition>` must list a `tpm2` slot.
 
 ## Installed system
 
-- Network: systemd-networkd (DHCP, wired and Wi-Fi) and systemd-resolved; join Wi-Fi with `iwctl`.
+- Network: systemd-networkd (DHCP, wired and Wi-Fi) and systemd-resolved; join Wi-Fi with `iwctl`. Wi-Fi or wired
+  alone counts as online.
 - Weekly timers: `reflector.timer` (config in `/etc/xdg/reflector/reflector.conf`), `paccache.timer`,
-  `fstrim.timer` (the LUKS volume passes `discard`). `systemd-oomd` runs.
+  `fstrim.timer` (the LUKS volume passes `discard`). `systemd-oomd` is masked. The root Btrfs is mounted
+  `compress=zstd:1,noatime`.
 - Docker starts on the first `docker` command; `tb` is in the `docker` group.
+- Boot menu: `Arch Linux` and `Arch Linux (LTS)`; `sudo bootctl set-oneshot arch-lts.conf` picks LTS for the
+  next boot.
+- Wi-Fi country `FR` (`/etc/conf.d/wireless-regdom`). The boot is `quiet`: see warnings with
+  `journalctl -b -p warning`.
 - Rust needs `rustup default stable` once. The default shell is bash; `zsh` is installed.
 
 ## Customize
 
 Edit `scripts/build_iso.sh` for the ISO: it copies the `releng` profile to `profiles/releng`, then patches it.
-Packages of the installed system are in `assets/packages`; the rest of the installed system is in `assets/install`.
+Folders follow where files land: `iso/` runs on the ISO, `target/packages` lists the installed packages,
+`target/rootfs/` is copied as is onto the installed system, `tests/vm/` runs in the test VM.
+Generated config (UUID, hostname, boot entries) is in `iso/install`.
 
 The previous installer is in `archive/`.

@@ -1,0 +1,2 @@
+# Read by /usr/bin/set-wireless-regdom (wireless-regdb) when cfg80211 loads: the radio rules of this country.
+WIRELESS_REGDOM="FR"

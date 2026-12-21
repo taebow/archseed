@@ -4,6 +4,7 @@
 [boot]
 base
 linux
+linux-lts
 linux-firmware
 btrfs-progs
 tpm2-tss
@@ -27,6 +28,7 @@ powertop
 
 [network]
 iwd
+wireless-regdb
 bind
 nmap
 traceroute

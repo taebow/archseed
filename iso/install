@@ -13,11 +13,14 @@ TEST_PASSWORD="test"
 MICROCODE_PACKAGE=$(grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode || echo amd-ucode)
 
 CRYPT_NAME="cryptroot"
+BTRFS_MOUNT_OPTIONS="compress=zstd:1,noatime"
 REENROLL_KEY_DIR="/etc/cryptsetup-keys.d"
 REENROLL_KEY_FILE="$REENROLL_KEY_DIR/reenroll.key"
 REENROLL_KEY_BYTES=64
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
-PACKAGES_FILE="$SCRIPT_DIR/packages"
+TARGET_DIR="$SCRIPT_DIR/target"
+PACKAGES_FILE="$TARGET_DIR/packages"
+ROOTFS_DIR="$TARGET_DIR/rootfs"
 
 IS_TEST=false
 
@@ -133,7 +136,8 @@ prepare_disk() {
     mkfs.btrfs "/dev/mapper/$CRYPT_NAME"
 
     echo "==> Mounting filesystems..."
-    mount "/dev/mapper/$CRYPT_NAME" /mnt
+    # Before pacstrap: compression applies only to data written after the mount; genfstab copies these options.
+    mount -o "$BTRFS_MOUNT_OPTIONS" "/dev/mapper/$CRYPT_NAME" /mnt
 
     mkdir -p "/mnt/$EFI_MOUNTPOINT"
     mount "$EFI_PARTITION" "/mnt/$EFI_MOUNTPOINT"
@@ -150,6 +154,8 @@ install_base_system() {
 
     echo "==> Generating fstab..."
     genfstab -U /mnt >> /mnt/etc/fstab
+    # FAT has no owners: without these masks every user can read the ESP, and with it the boot loader's random seed.
+    sed -i -E '/[[:space:]]vfat[[:space:]]/ s/fmask=[0-7]+,dmask=[0-7]+/fmask=0077,dmask=0077/' /mnt/etc/fstab
 
     echo "==> Configure swapfile..."
     btrfs subvolume create /mnt/swap
@@ -165,55 +171,18 @@ add_reenroll_key() {
     printf '%s' "$LUKS_PASSWORD" | cryptsetup luksAddKey --key-file=- "$ROOT_PARTITION" "/mnt$REENROLL_KEY_FILE"
 }
 
-install_reenroll() {
-    echo "==> Installing the TPM re-enroll service..."
-    install -m 0755 "$SCRIPT_DIR/tpm-reenroll" /mnt/usr/local/bin/tpm-reenroll
-    install -m 0644 "$SCRIPT_DIR/tpm-reenroll.service" /mnt/etc/systemd/system/tpm-reenroll.service
-}
-
-# The wired link gets the lower route metric, so it wins when wired and Wi-Fi are both up.
-configure_network() {
-    echo "==> Configuring the network..."
-    cat > /mnt/etc/systemd/network/20-wired.network <<EOF
-[Match]
-Type=ether
-
-[Network]
-DHCP=yes
-
-[DHCPv4]
-RouteMetric=100
-EOF
-    cat > /mnt/etc/systemd/network/25-wireless.network <<EOF
-[Match]
-Type=wlan
-
-[Network]
-DHCP=yes
-IgnoreCarrierLoss=3s
-
-[DHCPv4]
-RouteMetric=600
-EOF
-}
-
-# reflector.timer runs reflector.service weekly, which reads its arguments from this file.
-configure_mirrors() {
-    echo "==> Configuring the mirror list update..."
-    cat > /mnt/etc/xdg/reflector/reflector.conf <<EOF
---save /etc/pacman.d/mirrorlist
---protocol https
---country France,Germany
---latest 20
---sort rate
-EOF
+# Config files that need no variable; the rest is generated in configure_system.
+copy_rootfs() {
+    echo "==> Copying the target root filesystem files..."
+    cp -RT "$ROOTFS_DIR" /mnt
 }
 
 configure_system() {
     echo "==> Configuring system..."
-    local root_uuid swap_offset bootctl_args=""
+    local root_uuid swap_offset boot_options bootctl_args=""
     root_uuid=$(blkid -s UUID -o value "$ROOT_PARTITION")
     swap_offset=$(btrfs inspect-internal map-swapfile -r /mnt/swap/swapfile)
+    boot_options="rd.luks.name=$root_uuid=$CRYPT_NAME rd.luks.options=$root_uuid=tpm2-device=auto,tpm2-measure-pcr=yes,discard root=/dev/mapper/$CRYPT_NAME resume=/dev/mapper/$CRYPT_NAME resume_offset=$swap_offset rw quiet"
     [[ -v XBOOTLDR_PARTITION ]] && bootctl_args="--esp-path=/efi --boot-path=/boot"
 
     arch-chroot -S /mnt /bin/bash <<EOF
@@ -250,15 +219,24 @@ cat > /boot/loader/entries/arch.conf <<BOOTENTRY
 title   Arch Linux
 linux   /vmlinuz-linux
 initrd  /initramfs-linux.img
-options rd.luks.name=$root_uuid=$CRYPT_NAME rd.luks.options=$root_uuid=tpm2-device=auto,tpm2-measure-pcr=yes,discard root=/dev/mapper/$CRYPT_NAME resume=/dev/mapper/$CRYPT_NAME resume_offset=$swap_offset rw
+options $boot_options
+BOOTENTRY
+
+cat > /boot/loader/entries/arch-lts.conf <<BOOTENTRY
+title   Arch Linux (LTS)
+linux   /vmlinuz-linux-lts
+initrd  /initramfs-linux-lts.img
+options $boot_options
 BOOTENTRY
 
 useradd -m -G wheel,docker $USER_NAME
 passwd -l root
 sed -i 's|^#[[:space:]]*\(%wheel ALL=(ALL:ALL) ALL\)$|\1|' /etc/sudoers
 
-systemctl enable systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd systemd-oomd \
+systemctl enable systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd \
     docker.socket reflector.timer paccache.timer fstrim.timer tpm-reenroll.service
+# oomd kills whole cgroups (at a tty, the whole login session); the kernel OOM killer stays.
+systemctl mask systemd-oomd.service systemd-oomd.socket
 EOF
 
     # Outside the heredoc: there, a password holding $ or a backtick would be expanded by the shell.
@@ -284,9 +262,7 @@ main() {
     prepare_disk
     install_base_system
     add_reenroll_key
-    install_reenroll
-    configure_network
-    configure_mirrors
+    copy_rootfs
     configure_system
     unmount_and_close
 }
