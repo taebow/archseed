@@ -16,7 +16,7 @@ TEST_PASSPHRASE="test"
 INSTALL_TIMEOUT_SECONDS=1800
 BOOT_TIMEOUT_SECONDS=300
 POLL_SECONDS=5
-MAX_BOOTS=8
+MAX_BOOTS=9
 INSTALL_DONE_MESSAGE="==> System configuration complete!"
 # Printed by iso/autorun.sh.
 INSTALL_FAILED_MESSAGE="archseed: install failed"

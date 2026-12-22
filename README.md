@@ -20,7 +20,7 @@ just build-iso    # writes images/archlinux-<date>-x86_64.iso
 just boot-iso     # boots the newest ISO in QEMU (UEFI, KVM); no disk, nothing is installed
 just install-vm   # erases the test VM, installs the newest ISO to it, powers off
 just boot-vm      # boots the installed test VM
-just check-vm     # install-vm with no window, then 7 boots check the system, TPM unlock and both kernels
+just check-vm     # install-vm with no window, then 9 boots check the system, TPM unlock, both kernels and hibernation
 ```
 
 The test VM is a QEMU machine with a TPM; its disk, UEFI variables and TPM state are in `~/.cache/archseed-test`.
@@ -66,6 +66,9 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
 - Boot menu: `Arch Linux` and `Arch Linux (LTS)`; `sudo bootctl set-oneshot arch-lts.conf` picks LTS for the
   next boot. After a systemd upgrade, `systemd-boot-update.service` updates the boot loader at the next boot; the
   boot after that one asks the password.
+- Power (`/etc/systemd/logind.conf.d/power.conf`): the power button hibernates. A lid close suspends on battery;
+  it does nothing on AC or with an external display. No sleep on idle. At 2% battery, `upower` does a hybrid sleep
+  when its daemon runs.
 - Wi-Fi country `FR` (`/etc/conf.d/wireless-regdom`). The boot is `quiet`: see warnings with
   `journalctl -b -p warning`.
 - Rust needs `rustup default stable` once. The default shell is bash; `zsh` is installed.

@@ -36,6 +36,14 @@ WAIT_ONLINE_SERVICE_TIMEOUT_SECONDS=30
 LINK_POLL_TIMEOUT_SECONDS=10
 TEST_VETH=archseed-veth0
 TEST_VETH_PEER=archseed-veth1
+LOGIND_SETTINGS=(HandlePowerKey=hibernate HandleLidSwitch=suspend HandleLidSwitchExternalPower=ignore
+    IdleAction=ignore)
+LOGIND_BUS_NAME=org.freedesktop.login1
+LOGIND_OBJECT_PATH=/org/freedesktop/login1
+LOGIND_INTERFACE=org.freedesktop.login1.Manager
+# Written by systemd-sleep after the resume.
+RESUME_MESSAGE="System returned from sleep operation 'hibernate'."
+RESUME_TIMEOUT_SECONDS=120
 
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1: $2"; }
@@ -105,6 +113,12 @@ veth_unmanaged() {
     awk -v a="$TEST_VETH" -v b="$TEST_VETH_PEER" '($2 == a || $2 == b) && $5 == "unmanaged" {count++} END {exit count != 2}' \
         < <(networkctl list --no-legend)
 }
+# logind_has_setting <Name=value>: compares with the value the running systemd-logind loaded, which prints s "<value>".
+logind_has_setting() {
+    local name=${1%%=*} value=${1#*=}
+    [[ $(busctl get-property "$LOGIND_BUS_NAME" "$LOGIND_OBJECT_PATH" "$LOGIND_INTERFACE" "$name") == "s \"$value\"" ]]
+}
+resumed_from_hibernation() { grep -qF "$RESUME_MESSAGE" < <(journalctl -b -o cat -t systemd-sleep); }
 # wait_until <seconds> <command...>: polls once a second until the command succeeds.
 wait_until() {
     local deadline=$(( SECONDS + $1 ))
@@ -126,7 +140,7 @@ check_luks_token_pcrs() {
 }
 
 check_system() {
-    local file unit timer
+    local file unit timer setting
     check user-shell user_has_bash
     check user-groups user_in_groups
     check zsh-installed pacman -Q zsh
@@ -143,6 +157,9 @@ check_system() {
     check ping ping -c1 -W5 archlinux.org
     for unit in "${ENABLED_UNITS[@]}"; do
         check "enabled $unit" systemctl is-enabled -q "$unit"
+    done
+    for setting in "${LOGIND_SETTINGS[@]}"; do
+        check "logind $setting" logind_has_setting "$setting"
     done
     check no-failed-units no_failed_units
     for timer in "${TIMERS[@]}"; do
@@ -195,6 +212,20 @@ simulate_update() {
     check initramfs-update mkinitcpio -P
 }
 
+# QEMU stops when the system hibernates. The next boot resumes this same process, on a new serial log.
+check_hibernation() {
+    systemctl hibernate
+    if wait_until "$RESUME_TIMEOUT_SECONDS" resumed_from_hibernation; then
+        # The driver reads the stage from the serial log of each boot. Like the first line of main, it lands after
+        # the boot menu's output.
+        echo
+        echo "STAGE $1"
+        pass resume
+    else
+        fail resume "no resume within $RESUME_TIMEOUT_SECONDS seconds"
+    fi
+}
+
 print_boot_messages() {
     echo "LOG-BEGIN $1"
     SYSTEMD_COLORS=0 journalctl -b -p warning -o short-monotonic --no-pager
@@ -237,6 +268,9 @@ run_stage() {
         7)
             check unlock-tpm unlocked_with_tpm
             check no-reenroll not_reenrolled
+            ;;
+        8)
+            check_hibernation "$1"
             echo DONE
             ;;
         *)
