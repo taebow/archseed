@@ -8,6 +8,9 @@ KEYMAP="dvorak"
 XKBLAYOUT="us"
 XKBVARIANT="dvorak-alt-intl"
 USER_NAME="tb"
+USER_GROUPS="wheel,docker"
+ENABLED_UNITS=(systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd docker.socket
+    reflector.timer paccache.timer fstrim.timer tpm-reenroll.service)
 TEST_PASSWORD="test"
 
 MICROCODE_PACKAGE=$(grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode || echo amd-ucode)
@@ -21,6 +24,10 @@ SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 TARGET_DIR="$SCRIPT_DIR/target"
 PACKAGES_FILE="$TARGET_DIR/packages"
 ROOTFS_DIR="$TARGET_DIR/rootfs"
+CONFIGURE_SCRIPT="$SCRIPT_DIR/configure"
+# Path of the copy inside the installed system.
+CONFIGURE_SCRIPT_COPY="/root/configure"
+MKINITCPIO_HOOKS="base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck"
 
 IS_TEST=false
 
@@ -171,7 +178,7 @@ add_reenroll_key() {
     printf '%s' "$LUKS_PASSWORD" | cryptsetup luksAddKey --key-file=- "$ROOT_PARTITION" "/mnt$REENROLL_KEY_FILE"
 }
 
-# Config files that need no variable; the rest is generated in configure_system.
+# Copied as is. The *.template files are copied too; configure replaces each of them.
 copy_rootfs() {
     echo "==> Copying the target root filesystem files..."
     cp -RT "$ROOTFS_DIR" /mnt
@@ -179,67 +186,18 @@ copy_rootfs() {
 
 configure_system() {
     echo "==> Configuring system..."
-    local root_uuid swap_offset boot_options bootctl_args=""
+    local root_uuid swap_offset
     root_uuid=$(blkid -s UUID -o value "$ROOT_PARTITION")
     swap_offset=$(btrfs inspect-internal map-swapfile -r /mnt/swap/swapfile)
-    boot_options="rd.luks.name=$root_uuid=$CRYPT_NAME rd.luks.options=$root_uuid=tpm2-device=auto,tpm2-measure-pcr=yes,discard root=/dev/mapper/$CRYPT_NAME resume=/dev/mapper/$CRYPT_NAME resume_offset=$swap_offset rw quiet"
-    [[ -v XBOOTLDR_PARTITION ]] && bootctl_args="--esp-path=/efi --boot-path=/boot"
+    install -m 0755 "$CONFIGURE_SCRIPT" "/mnt$CONFIGURE_SCRIPT_COPY"
+    arch-chroot -S /mnt "$CONFIGURE_SCRIPT_COPY" \
+        --hostname "$HOSTNAME" --timezone "$TIMEZONE" --locale "$LOCALE" \
+        --keymap "$KEYMAP" --xkb-layout "$XKBLAYOUT" --xkb-variant "$XKBVARIANT" \
+        --user "$USER_NAME" --groups "$USER_GROUPS" --units "${ENABLED_UNITS[*]}" \
+        --initramfs-hooks "$MKINITCPIO_HOOKS" --esp-path "/$EFI_MOUNTPOINT" \
+        --root-uuid "$root_uuid" --crypt-name "$CRYPT_NAME" --swap-offset "$swap_offset"
+    rm "/mnt$CONFIGURE_SCRIPT_COPY"
 
-    arch-chroot -S /mnt /bin/bash <<EOF
-set -euo pipefail
-
-ln -sf /usr/share/zoneinfo/$TIMEZONE /etc/localtime
-hwclock --systohc
-
-echo "$LOCALE UTF-8" >> /etc/locale.gen
-locale-gen
-echo "LANG=$LOCALE" > /etc/locale.conf
-
-cat > /etc/vconsole.conf <<VCONSOLE
-KEYMAP=$KEYMAP
-XKBLAYOUT=$XKBLAYOUT
-XKBVARIANT=$XKBVARIANT
-VCONSOLE
-
-echo "$HOSTNAME" > /etc/hostname
-
-sed -i 's/^HOOKS=.*/HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)/' /etc/mkinitcpio.conf
-mkinitcpio -P
-
-bootctl install $bootctl_args
-
-cat > /$EFI_MOUNTPOINT/loader/loader.conf <<LOADER
-default arch.conf
-timeout 1
-console-mode max
-editor no
-LOADER
-
-cat > /boot/loader/entries/arch.conf <<BOOTENTRY
-title   Arch Linux
-linux   /vmlinuz-linux
-initrd  /initramfs-linux.img
-options $boot_options
-BOOTENTRY
-
-cat > /boot/loader/entries/arch-lts.conf <<BOOTENTRY
-title   Arch Linux (LTS)
-linux   /vmlinuz-linux-lts
-initrd  /initramfs-linux-lts.img
-options $boot_options
-BOOTENTRY
-
-useradd -m -G wheel,docker $USER_NAME
-passwd -l root
-sed -i 's|^#[[:space:]]*\(%wheel ALL=(ALL:ALL) ALL\)$|\1|' /etc/sudoers
-
-systemctl enable systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd \
-    docker.socket reflector.timer paccache.timer fstrim.timer tpm-reenroll.service
-# oomd kills whole cgroups (at a tty, the whole login session); the kernel OOM killer stays.
-systemctl mask systemd-oomd.service systemd-oomd.socket
-EOF
-
-    # Outside the heredoc: there, a password holding $ or a backtick would be expanded by the shell.
     printf '%s:%s\n' "$USER_NAME" "$USER_PASSWORD" | arch-chroot /mnt chpasswd
     # Outside arch-chroot: it bind-mounts the host's /etc/resolv.conf over this path.
     ln -sf ../run/systemd/resolve/stub-resolv.conf /mnt/etc/resolv.conf

@@ -17,7 +17,11 @@ ENABLED_UNITS=(systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd
 TIMERS=(reflector.timer paccache.timer fstrim.timer)
 ROOTFS_FILES=(/etc/systemd/network/20-wired.network /etc/systemd/network/25-wireless.network
     /etc/xdg/reflector/reflector.conf /etc/systemd/system/tpm-reenroll.service /usr/local/bin/tpm-reenroll
-    /etc/systemd/system/systemd-networkd-wait-online.service.d/any.conf)
+    /etc/systemd/system/systemd-networkd-wait-online.service.d/any.conf /boot/loader/loader.conf)
+# Written by iso/install from the *.template files of target/rootfs.
+TEMPLATE_OUTPUT_FILES=(/etc/hostname /etc/locale.conf /etc/vconsole.conf /boot/loader/entries/arch.conf
+    "/boot/loader/entries/$LTS_ENTRY")
+CONFIGURE_SCRIPT_COPY=/root/configure
 # Printed by systemd-cryptsetup when the TPM slot does not unlock and it falls back to the passphrase.
 PASSWORD_UNLOCK_MESSAGE="No valid TPM2 token data found"
 REENROLL_MESSAGE="New TPM2 token enrolled"
@@ -69,6 +73,18 @@ docker_runs_as_user() { grep -q 'Hello from Docker' < <(runuser -u "$USER_NAME" 
 wifi_country_fr() { grep -q 'country FR' < <(iw reg get); }
 esp_private() { [[ -z $(find /boot -perm /o=rwx -print -quit) ]]; }
 boot_is_quiet() { grep -qw quiet /proc/cmdline; }
+boot_menu_editor_off() { grep -qx 'editor no' /boot/loader/loader.conf; }
+locale_generated() { grep -qx en_US.utf8 < <(locale -a); }
+user_can_sudo() { grep -qF '(ALL : ALL) ALL' < <(sudo -l -U "$USER_NAME"); }
+# Filled: the file exists, no placeholder is left in it, and its template was not left next to it.
+templates_filled() {
+    local file
+    for file in "${TEMPLATE_OUTPUT_FILES[@]}"; do
+        [[ -s $file && ! -e $file.template ]] || return 1
+        # shellcheck disable=SC2016 # the literal text of a placeholder.
+        ! grep -qF '${' "$file" || return 1
+    done
+}
 tpm_slot_enrolled() { grep -q tpm2 < <(systemd-cryptenroll "$(luks_device)"); }
 root_mount_options_set() {
     local options
@@ -77,10 +93,6 @@ root_mount_options_set() {
 }
 root_is_compressed() { grep -qw encoded < <(filefrag -v "$COMPRESSED_SAMPLE_FILE"); }
 swap_is_active() { grep -qxF "$SWAP_FILE" < <(swapon --show=NAME --noheadings); }
-oomd_masked() {
-    [[ $(systemctl is-enabled systemd-oomd.service) == masked && $(systemctl is-enabled systemd-oomd.socket) == masked ]] \
-        && ! systemctl is-active -q systemd-oomd.service
-}
 # networkctl list columns: IDX LINK TYPE OPERATIONAL SETUP.
 wireless_link_exists() { awk '$3 == "wlan" {found = 1} END {exit !found}' < <(networkctl list --no-legend); }
 wireless_link_not_routable() {
@@ -136,7 +148,6 @@ check_system() {
     for timer in "${TIMERS[@]}"; do
         check "active $timer" systemctl is-active -q "$timer"
     done
-    check oomd-masked oomd_masked
     check fstrim fstrim /
     check luks-discards luks_discards
     check reflector mirrorlist_refreshed
@@ -146,6 +157,12 @@ check_system() {
     check wifi-country-fr wifi_country_fr
     check esp-private esp_private
     check boot-quiet boot_is_quiet
+    check loader-conf boot_menu_editor_off
+    check locale locale_generated
+    check lang grep -qx LANG=en_US.UTF-8 /etc/locale.conf
+    check sudo-wheel user_can_sudo
+    check templates-filled templates_filled
+    check configure-removed test ! -e "$CONFIGURE_SCRIPT_COPY"
     check root-mount-options root_mount_options_set
     check root-compressed root_is_compressed
     check swap-active swap_is_active

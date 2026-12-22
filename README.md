@@ -60,7 +60,7 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
 - Network: systemd-networkd (DHCP, wired and Wi-Fi) and systemd-resolved; join Wi-Fi with `iwctl`. Wi-Fi or wired
   alone counts as online.
 - Weekly timers: `reflector.timer` (config in `/etc/xdg/reflector/reflector.conf`), `paccache.timer`,
-  `fstrim.timer` (the LUKS volume passes `discard`). `systemd-oomd` is masked. The root Btrfs is mounted
+  `fstrim.timer` (the LUKS volume passes `discard`). The root Btrfs is mounted
   `compress=zstd:1,noatime`.
 - Docker starts on the first `docker` command; `tb` is in the `docker` group.
 - Boot menu: `Arch Linux` and `Arch Linux (LTS)`; `sudo bootctl set-oneshot arch-lts.conf` picks LTS for the
@@ -72,8 +72,10 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
 ## Customize
 
 Edit `scripts/build_iso.sh` for the ISO: it copies the `releng` profile to `profiles/releng`, then patches it.
-Folders follow where files land: `iso/` runs on the ISO, `target/packages` lists the installed packages,
-`target/rootfs/` is copied as is onto the installed system, `tests/vm/` runs in the test VM.
-Generated config (UUID, hostname, boot entries) is in `iso/install`.
+Folders follow where files land: `iso/` is the installer on the ISO, `target/packages` lists the installed packages,
+`target/rootfs/` is copied onto the installed system, `tests/vm/` runs in the test VM. The parameters (hostname,
+keymap, locale, time zone, user, units) are constants in `iso/install`. It passes them as named options to
+`iso/configure`, which runs once inside the installed system: it fills the `${NAME}` placeholders of each
+`*.template` file of `target/rootfs/`, then sets up the boot loader, the user and the units.
 
 The previous installer is in `archive/`.

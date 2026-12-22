@@ -35,6 +35,7 @@ sed -i -e 's/^timeout .*/timeout 0/' -e 's/^beep on/beep off/' "$PROFILE_PATH/ef
 
 add_script install
 add_script autorun.sh
+add_script configure
 add_target_tree
 # autorun.sh exits at once unless QEMU passes its value, so the ISO stays safe on real hardware.
 echo '/root/autorun.sh' >> "$PROFILE_PATH/airootfs/root/.zlogin"

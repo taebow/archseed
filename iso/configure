@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Runs once inside the installed system: install copies it there, runs it with arch-chroot, then deletes it.
+# It holds no value of its own: install passes each one as a named option.
+set -euo pipefail
+
+TEMPLATE_SUFFIX=".template"
+
+usage() {
+    cat <<EOF
+Usage:
+    $0 --hostname <NAME> --timezone <ZONE> --locale <LOCALE> --keymap <KEYMAP> --xkb-layout <LAYOUT>
+       --xkb-variant <VARIANT> --user <NAME> --groups <GROUP,...> --units "<UNIT> ..." --initramfs-hooks "<HOOK> ..."
+       --esp-path <PATH> --root-uuid <UUID> --crypt-name <NAME> --swap-offset <OFFSET>
+
+All options are required.
+EOF
+}
+
+parse_args() {
+    # Bash sets HOSTNAME at startup: without this, a missing --hostname passes the check below.
+    unset HOSTNAME
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --hostname)
+                HOSTNAME="$2"
+                shift 2
+                ;;
+            --timezone)
+                TIMEZONE="$2"
+                shift 2
+                ;;
+            --locale)
+                LOCALE="$2"
+                shift 2
+                ;;
+            --keymap)
+                KEYMAP="$2"
+                shift 2
+                ;;
+            --xkb-layout)
+                XKBLAYOUT="$2"
+                shift 2
+                ;;
+            --xkb-variant)
+                XKBVARIANT="$2"
+                shift 2
+                ;;
+            --user)
+                USER_NAME="$2"
+                shift 2
+                ;;
+            --groups)
+                USER_GROUPS="$2"
+                shift 2
+                ;;
+            --units)
+                read -ra ENABLED_UNITS <<< "$2"
+                shift 2
+                ;;
+            --initramfs-hooks)
+                MKINITCPIO_HOOKS="$2"
+                shift 2
+                ;;
+            --esp-path)
+                ESP_PATH="$2"
+                shift 2
+                ;;
+            --root-uuid)
+                ROOT_UUID="$2"
+                shift 2
+                ;;
+            --crypt-name)
+                CRYPT_NAME="$2"
+                shift 2
+                ;;
+            --swap-offset)
+                SWAP_OFFSET="$2"
+                shift 2
+                ;;
+            *)
+                echo "Unknown option: $1" >&2
+                usage
+                exit 1
+                ;;
+        esac
+    done
+
+    local required_option option variable
+    for required_option in hostname:HOSTNAME timezone:TIMEZONE locale:LOCALE keymap:KEYMAP xkb-layout:XKBLAYOUT \
+        xkb-variant:XKBVARIANT user:USER_NAME groups:USER_GROUPS units:ENABLED_UNITS \
+        initramfs-hooks:MKINITCPIO_HOOKS esp-path:ESP_PATH root-uuid:ROOT_UUID crypt-name:CRYPT_NAME \
+        swap-offset:SWAP_OFFSET; do
+        option=${required_option%%:*}
+        variable=${required_option#*:}
+        [[ -v $variable ]] || {
+            echo "Missing required option: --$option" >&2
+            usage
+            exit 1
+        }
+    done
+}
+
+# fill_template <file> <NAME=value>...: writes <file> from <file>.template, each ${NAME} replaced by its value.
+fill_template() {
+    local file="$1"
+    shift
+    env "$@" envsubst < "$file$TEMPLATE_SUFFIX" > "$file"
+    rm "$file$TEMPLATE_SUFFIX"
+}
+
+fill_templates() {
+    echo "==> Filling the template files..."
+    local boot_options="rd.luks.name=$ROOT_UUID=$CRYPT_NAME rd.luks.options=$ROOT_UUID=tpm2-device=auto,tpm2-measure-pcr=yes,discard root=/dev/mapper/$CRYPT_NAME resume=/dev/mapper/$CRYPT_NAME resume_offset=$SWAP_OFFSET rw quiet"
+    fill_template /etc/hostname "HOSTNAME=$HOSTNAME"
+    fill_template /etc/locale.conf "LOCALE=$LOCALE"
+    fill_template /etc/vconsole.conf "KEYMAP=$KEYMAP" "XKBLAYOUT=$XKBLAYOUT" "XKBVARIANT=$XKBVARIANT"
+    fill_template /boot/loader/entries/arch.conf "BOOT_OPTIONS=$boot_options"
+    fill_template /boot/loader/entries/arch-lts.conf "BOOT_OPTIONS=$boot_options"
+}
+
+# Files that a package owns: only the needed lines change.
+update_system_files() {
+    echo "==> Updating system files..."
+    echo "$LOCALE UTF-8" >> /etc/locale.gen
+    sed -i "s/^HOOKS=.*/HOOKS=($MKINITCPIO_HOOKS)/" /etc/mkinitcpio.conf
+    sed -i 's|^#[[:space:]]*\(%wheel ALL=(ALL:ALL) ALL\)$|\1|' /etc/sudoers
+}
+
+install_boot_loader() {
+    echo "==> Installing the boot loader..."
+    local bootctl_args=()
+    [[ $ESP_PATH != /boot ]] && bootctl_args=(--esp-path="$ESP_PATH" --boot-path=/boot)
+    # bootctl keeps a loader.conf that is already there: the one of the target root filesystem.
+    bootctl install "${bootctl_args[@]}"
+    # systemd-boot reads loader.conf from the ESP only; the target root filesystem has it in /boot.
+    if [[ $ESP_PATH != /boot ]]; then
+        mv /boot/loader/loader.conf "$ESP_PATH/loader/loader.conf"
+    fi
+}
+
+main() {
+    parse_args "$@"
+    fill_templates
+    update_system_files
+    ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
+    hwclock --systohc
+    locale-gen
+    mkinitcpio -P
+    install_boot_loader
+    useradd -m -G "$USER_GROUPS" "$USER_NAME"
+    passwd -l root
+    systemctl enable "${ENABLED_UNITS[@]}"
+}
+
+main "$@"
