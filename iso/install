@@ -10,7 +10,7 @@ XKBVARIANT="dvorak-alt-intl"
 USER_NAME="tb"
 USER_GROUPS="wheel,docker"
 ENABLED_UNITS=(systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd docker.socket
-    reflector.timer paccache.timer fstrim.timer tpm-reenroll.service)
+    reflector.timer paccache.timer fstrim.timer tpm-reenroll.service systemd-boot-update.service)
 TEST_PASSWORD="test"
 
 MICROCODE_PACKAGE=$(grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode || echo amd-ucode)

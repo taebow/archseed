@@ -64,7 +64,8 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
   `compress=zstd:1,noatime`.
 - Docker starts on the first `docker` command; `tb` is in the `docker` group.
 - Boot menu: `Arch Linux` and `Arch Linux (LTS)`; `sudo bootctl set-oneshot arch-lts.conf` picks LTS for the
-  next boot.
+  next boot. After a systemd upgrade, `systemd-boot-update.service` updates the boot loader at the next boot; the
+  boot after that one asks the password.
 - Wi-Fi country `FR` (`/etc/conf.d/wireless-regdom`). The boot is `quiet`: see warnings with
   `journalctl -b -p warning`.
 - Rust needs `rustup default stable` once. The default shell is bash; `zsh` is installed.

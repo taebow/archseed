@@ -13,7 +13,7 @@ USER_NAME=tb
 LTS_ENTRY=arch-lts.conf
 UPDATE_DROPIN=/etc/mkinitcpio.conf.d/archseed-check.conf
 ENABLED_UNITS=(systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd docker.socket
-    reflector.timer paccache.timer fstrim.timer tpm-reenroll.service)
+    reflector.timer paccache.timer fstrim.timer tpm-reenroll.service systemd-boot-update.service)
 TIMERS=(reflector.timer paccache.timer fstrim.timer)
 ROOTFS_FILES=(/etc/systemd/network/20-wired.network /etc/systemd/network/25-wireless.network
     /etc/xdg/reflector/reflector.conf /etc/systemd/system/tpm-reenroll.service /usr/local/bin/tpm-reenroll
