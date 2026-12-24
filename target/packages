@@ -59,7 +59,7 @@ git
 github-cli
 just
 yadm
-rbw
+bitwarden-cli
 age
 sops
 shellcheck
