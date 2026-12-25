@@ -1,5 +1,5 @@
 # Packages of the installed system. The installer installs every line that is not a [group] header, a comment
-# or blank. The microcode package is not here: the installer picks Intel or AMD.
+# or blank. The microcode and graphics packages are not here: the installer picks them from the hardware.
 
 [boot]
 base

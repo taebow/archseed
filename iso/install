@@ -14,6 +14,10 @@ ENABLED_UNITS=(systemd-networkd systemd-resolved iwd bluetooth systemd-timesyncd
 TEST_PASSWORD="test"
 
 MICROCODE_PACKAGE=$(grep -q GenuineIntel /proc/cpuinfo && echo intel-ucode || echo amd-ucode)
+PCI_CLASS_DISPLAY="0x03"
+PCI_VENDOR_AMD="0x1002"
+PCI_VENDOR_INTEL="0x8086"
+PCI_VENDOR_NVIDIA="0x10de"
 
 CRYPT_NAME="cryptroot"
 BTRFS_MOUNT_OPTIONS="compress=zstd:1,noatime"
@@ -125,6 +129,24 @@ read_packages() {
     mapfile -t PACKAGES < <(grep -Ev '^(\[|#|$)' "$PACKAGES_FILE")
 }
 
+# A laptop with two graphics cards gets the drivers of both. A virtual machine gets none.
+read_graphics_packages() {
+    GRAPHICS_PACKAGES=()
+    local device
+    for device in /sys/bus/pci/devices/*; do
+        [[ $(<"$device/class") == "$PCI_CLASS_DISPLAY"* ]] || continue
+        case $(<"$device/vendor") in
+            "$PCI_VENDOR_AMD") GRAPHICS_PACKAGES+=(vulkan-radeon) ;;
+            "$PCI_VENDOR_INTEL") GRAPHICS_PACKAGES+=(vulkan-intel intel-media-driver) ;;
+            # DKMS builds the module for both kernels, so it needs the headers of both.
+            "$PCI_VENDOR_NVIDIA")
+                GRAPHICS_PACKAGES+=(nvidia-open-dkms nvidia-prime linux-headers linux-lts-headers)
+                ;;
+        esac
+    done
+    echo "==> Graphics packages: ${GRAPHICS_PACKAGES[*]:-none}"
+}
+
 prepare_disk() {
     EFI_MOUNTPOINT="boot"
     if [[ -v XBOOTLDR_PARTITION ]]; then
@@ -157,7 +179,7 @@ prepare_disk() {
 
 install_base_system() {
     echo "==> Installing base system..."
-    pacstrap /mnt "${PACKAGES[@]}" "$MICROCODE_PACKAGE"
+    pacstrap /mnt "${PACKAGES[@]}" "$MICROCODE_PACKAGE" "${GRAPHICS_PACKAGES[@]}"
 
     echo "==> Generating fstab..."
     genfstab -U /mnt >> /mnt/etc/fstab
@@ -217,6 +239,7 @@ main() {
     confirm
     read_passwords
     read_packages
+    read_graphics_packages
     prepare_disk
     install_base_system
     add_reenroll_key
