@@ -11,6 +11,8 @@ TEST_EFI_VARS=$TEST_DIR/efi-vars.fd
 TPM_STATE_DIR=$TEST_DIR/tpm
 TPM_SOCKET=$TEST_DIR/swtpm.sock
 AUTORUN_FW_CFG=opt/archseed/autorun
+# A desktop and its AUR builds need more than the 2G of the other modes.
+DESKTOP_MEMORY=4G
 
 usage() {
     cat <<EOF
@@ -55,10 +57,12 @@ MACHINE_ARGS=(
     -smp 4
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_DIR/OVMF_CODE.4m.fd"
     -nic "user,model=virtio-net-pci"
-    -vga virtio
 )
 
-DISPLAY_ARGS=(-display "sdl,gl=on")
+# niri refuses software rendering, so the window modes need a 3D card.
+DISPLAY_ARGS=(-display "sdl,gl=on" -vga none -device virtio-vga-gl)
+# SDL picks XWayland on niri, and there Ctrl+Alt+G cannot send the desktop's own shortcuts to the VM.
+export SDL_VIDEO_DRIVER=wayland
 
 TEST_DISK_ARGS=(
     -drive "if=pflash,format=raw,file=$TEST_EFI_VARS"
@@ -76,7 +80,7 @@ boot_iso() {
     qemu-system-x86_64 "${MACHINE_ARGS[@]}" "${DISPLAY_ARGS[@]}" -drive "if=pflash,format=raw,file=$ISO_EFI_VARS" -cdrom "$iso"
 }
 
-# shellcheck disable=SC2120 # check_vm.sh passes extra QEMU args; the modes below pass none.
+# shellcheck disable=SC2120 # check_vm.sh passes extra QEMU args; the install-vm mode passes none.
 install_vm() {
     local iso
     iso=$(newest_iso)
@@ -87,7 +91,6 @@ install_vm() {
         -cdrom "$iso" "$@"
 }
 
-# shellcheck disable=SC2120 # check_vm.sh passes extra QEMU args; the modes below pass none.
 boot_vm() {
     if [[ ! -f $TEST_DISK ]]; then
         echo "No test VM in $TEST_DIR. Run 'just install-vm' first." >&2
@@ -100,10 +103,10 @@ boot_vm() {
 # Sourced by check_vm.sh for its functions and arrays: run a mode only when executed.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
-# shellcheck disable=SC2119 # the modes pass no extra QEMU args.
+# shellcheck disable=SC2119 # install-vm passes no extra QEMU args.
 case ${1:-} in
     boot-iso) boot_iso ;;
     install-vm) install_vm ;;
-    boot-vm) boot_vm ;;
+    boot-vm) boot_vm -m "$DESKTOP_MEMORY" ;;
     *) usage >&2; exit 1 ;;
 esac

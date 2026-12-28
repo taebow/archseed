@@ -21,7 +21,7 @@ INSTALL_DONE_MESSAGE="==> System configuration complete!"
 # Printed by iso/autorun.sh.
 INSTALL_FAILED_MESSAGE="archseed: install failed"
 
-DISPLAY_ARGS=(-display none)
+DISPLAY_ARGS=(-display none -vga virtio)
 VM_ARGS=(-serial "file:$SERIAL_LOG" -pidfile "$QEMU_PID_FILE")
 
 binary_credential() {
