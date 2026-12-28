@@ -25,6 +25,7 @@ bluez
 alsa-utils
 power-profiles-daemon
 powertop
+fwupd
 
 [network]
 iwd
@@ -47,6 +48,7 @@ btop
 tree
 ncdu
 zip
+unzip
 direnv
 jq
 bat

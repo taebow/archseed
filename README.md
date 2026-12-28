@@ -71,6 +71,8 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
 - Power (`/etc/systemd/logind.conf.d/power.conf`): the power button hibernates. A lid close suspends on battery;
   it does nothing on AC or with an external display. No sleep on idle. At 2% battery, `upower` does a hybrid sleep
   when its daemon runs.
+- Firmware: `fwupdmgr refresh`, `fwupdmgr get-updates`, then `fwupdmgr update`; nothing updates by itself. The boot after
+  a BIOS update may ask the disk password once.
 - Wi-Fi country `FR` (`/etc/conf.d/wireless-regdom`). The boot is `quiet`: see warnings with
   `journalctl -b -p warning`.
 - Rust needs `rustup default stable` once. The default shell is bash; `zsh` is installed.
