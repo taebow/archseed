@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-HOSTNAME="arch"
+DEFAULT_HOSTNAME="arch"
+HOSTNAME_PATTERN='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
 TIMEZONE="Europe/Paris"
 LOCALE="en_US.UTF-8"
 KEYMAP="dvorak"
@@ -42,7 +43,7 @@ Usage:
 
 Options:
     --xbootldr <XBOOTLDR PARTITION>   Extra boot partition, if the EFI partition is too small
-    --test                            No questions; all passwords are "$TEST_PASSWORD"
+    --test                            No questions; the hostname is "$DEFAULT_HOSTNAME", all passwords are "$TEST_PASSWORD"
     -h                                Show this help
 EOF
 }
@@ -97,6 +98,19 @@ confirm() {
         echo "Aborted" >&2
         exit 1
     }
+}
+
+read_hostname() {
+    if [[ $IS_TEST == true ]]; then
+        HOSTNAME="$DEFAULT_HOSTNAME"
+        return
+    fi
+    while true; do
+        read -r -p "Hostname [$DEFAULT_HOSTNAME]: " HOSTNAME
+        HOSTNAME="${HOSTNAME:-$DEFAULT_HOSTNAME}"
+        [[ $HOSTNAME =~ $HOSTNAME_PATTERN ]] && break
+        echo "Use only a-z, 0-9 and - (not first or last), 63 characters at most. Try again." >&2
+    done
 }
 
 get_password() {
@@ -237,6 +251,7 @@ unmount_and_close() {
 main() {
     parse_args "$@"
     confirm
+    read_hostname
     read_passwords
     read_packages
     read_graphics_packages

@@ -46,6 +46,8 @@ Format a new EFI partition with `mkfs.fat -F 32`. Then:
 ./install --efi /dev/nvme0n1p1 --root /dev/nvme0n1p2 [--xbootldr /dev/nvme0n1pN]
 ```
 
+It asks the hostname (Enter alone: `arch`), then the passwords. The dotfiles pick the files of each laptop by hostname.
+
 ## Disk unlock
 
 The root partition is LUKS2 with a password slot and a TPM slot. The TPM slot is bound to PCRs 1+4+7+9+12 (firmware
@@ -77,8 +79,8 @@ Check: `systemctl status tpm-reenroll`; `sudo systemd-cryptenroll <root partitio
 
 Edit `scripts/build_iso.sh` for the ISO: it copies the `releng` profile to `profiles/releng`, then patches it.
 Folders follow where files land: `iso/` is the installer on the ISO, `target/packages` lists the installed packages,
-`target/rootfs/` is copied onto the installed system, `tests/vm/` runs in the test VM. The parameters (hostname,
-keymap, locale, time zone, user, units) are constants in `iso/install`. It passes them as named options to
+`target/rootfs/` is copied onto the installed system, `tests/vm/` runs in the test VM. The parameters (default
+hostname, keymap, locale, time zone, user, units) are constants in `iso/install`. It passes them as named options to
 `iso/configure`, which runs once inside the installed system: it fills the `${NAME}` placeholders of each
 `*.template` file of `target/rootfs/`, then sets up the boot loader, the user and the units.
 
